@@ -11,6 +11,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -29,7 +32,11 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Home() {
-        var lang by rememberSaveable { mutableStateOf("ja") }
+        val prefs = remember { Prefs(this) }
+        var lang by rememberSaveable { mutableStateOf(prefs.lang) }
+        var auto by rememberSaveable { mutableStateOf(prefs.auto) }
+        var model by rememberSaveable { mutableStateOf(prefs.model) }
+        var key by remember { mutableStateOf(prefs.apiKey) }
         val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             val data = it.data
             if (it.resultCode == RESULT_OK && data != null) {
@@ -37,12 +44,11 @@ class MainActivity : ComponentActivity() {
                     Intent(this, CaptureService::class.java)
                         .putExtra("code", it.resultCode)
                         .putExtra("data", data)
-                        .putExtra("lang", lang)
                 )
                 moveTaskToBack(true)
             }
         }
-        Column(Modifier.safeDrawingPadding().padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Anime Layer Translator", style = MaterialTheme.typography.headlineSmall)
             Text("Bahasa sumber:")
             listOf("ja" to "Jepang", "en" to "Inggris", "zh" to "Mandarin", "ko" to "Korea").forEach { (code, name) ->
@@ -51,7 +57,19 @@ class MainActivity : ComponentActivity() {
                     Text(name)
                 }
             }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Switch(checked = auto, onCheckedChange = { auto = it })
+                Text("Mode otomatis")
+            }
+            OutlinedTextField(key, { key = it }, label = { Text("API key Gemini (opsional)") },
+                visualTransformation = PasswordVisualTransformation(), singleLine = true)
+            OutlinedTextField(model, { model = it }, label = { Text("Model Gemini") }, singleLine = true)
+            Text("Jika API key diisi, teks hasil OCR dikirim ke Google.")
             Button(onClick = {
+                prefs.lang = lang
+                prefs.auto = auto
+                prefs.model = model
+                prefs.apiKey = key
                 if (!Settings.canDrawOverlays(this@MainActivity)) {
                     startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
                 } else {
@@ -60,7 +78,7 @@ class MainActivity : ComponentActivity() {
                 }
             }) { Text("Mulai") }
             OutlinedButton(onClick = { stopService(Intent(this@MainActivity, CaptureService::class.java)) }) { Text("Berhenti") }
-            Text("Ketuk tombol T untuk menerjemahkan, ketuk lagi untuk menghapus. Tahan untuk berhenti.")
+            Text("Manual: ketuk T untuk menerjemahkan atau menghapus. Otomatis: ketuk T untuk jeda. Tahan untuk berhenti.")
         }
     }
 }
