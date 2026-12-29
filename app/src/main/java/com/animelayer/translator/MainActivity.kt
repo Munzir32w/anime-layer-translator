@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
         Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Anime Layer Translator", style = MaterialTheme.typography.headlineSmall)
             Text("Bahasa sumber:")
-            listOf("ja" to "Jepang", "en" to "Inggris", "zh" to "Mandarin", "ko" to "Korea").forEach { (code, name) ->
+            listOf("auto" to "Otomatis", "ja" to "Jepang", "en" to "Inggris", "zh" to "Mandarin", "ko" to "Korea").forEach { (code, name) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(selected = lang == code, onClick = { lang = code })
                     Text(name)
@@ -71,7 +71,8 @@ class MainActivity : ComponentActivity() {
             OutlinedTextField(model, { model = it }, label = { Text("Model Gemini") }, singleLine = true)
             Text("Jika API key diisi, teks hasil OCR dikirim ke Google.")
             Text("Kepekatan overlay: ${(opacity * 100).toInt()}%")
-            Slider(opacity, { opacity = it }, valueRange = 0.4f..0.8f, onValueChangeFinished = { prefs.opacity = opacity })
+            Slider(opacity, { opacity = it }, valueRange = 0.4f..1f, onValueChangeFinished = { prefs.opacity = opacity })
+            if (opacity > 0.8f) Text("Di atas 80%, ketukan pada kotak terjemahan menutupnya.")
             Text("Ukuran huruf maksimum: ${textSize.toInt()}")
             Slider(textSize, { textSize = it }, valueRange = 12f..28f, onValueChangeFinished = { prefs.textSize = textSize })
             Button(onClick = {
