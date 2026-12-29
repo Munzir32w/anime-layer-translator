@@ -38,8 +38,7 @@ class CaptureService : Service() {
     private var reader: ImageReader? = null
     private var button: View? = null
     private val boxes = mutableListOf<View>()
-    private var lastTexts = emptyList<String>()
-    private var lastRects = emptyList<Rect>()
+    private var readyAt = 0L
     private var sourceLang = "ja"
     private var recognizers = emptyList<TextRecognizer>()
     private val translators = mutableMapOf<String, Translator>()
@@ -54,6 +53,8 @@ class CaptureService : Service() {
     private var menu: View? = null
     private var reference: IntArray? = null
     private var lastMessage: String? = null
+
+    companion object { val running = androidx.compose.runtime.mutableStateOf(false) }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -95,6 +96,7 @@ class CaptureService : Service() {
             return START_NOT_STICKY
         }
         projection = active
+        running.value = true
         active.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() = stopSelf()
         }, main)
@@ -122,11 +124,11 @@ class CaptureService : Service() {
         val size = (52 * resources.displayMetrics.density).toInt()
         val place = params(size, WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH).apply { y = size * 3 }
         val view = TextView(this).apply {
-            text = "T"
+            text = "あ"
             textSize = 20f
             gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.DKGRAY)
+            setTextColor(Color.BLACK)
+            setBackgroundColor(Color.rgb(255, 214, 0))
         }
         var startX = 0
         var startY = 0
@@ -141,7 +143,6 @@ class CaptureService : Service() {
                     paused = !paused
                     view.alpha = if (paused) 0.4f else 1f
                     if (paused) clearOverlay()
-                    lastTexts = emptyList()
                     waiting = true
                     reference = null
                 } else if (boxes.isNotEmpty()) clearOverlay() else capture()
@@ -159,8 +160,8 @@ class CaptureService : Service() {
         view.setOnTouchListener { _, event ->
             // A tap elsewhere usually advances dialog or scrolls, so check the text again.
             if (event.action == MotionEvent.ACTION_OUTSIDE) {
-                waiting = true
-                reference = null
+                // Opaque boxes can hide a text change, so only then does a tap force a re-read.
+                if (auto && !paused && !busy && boxes.isNotEmpty() && prefs.opacity > 0.8f) restart(600)
                 true
             } else gestures.onTouchEvent(event)
         }
@@ -172,10 +173,9 @@ class CaptureService : Service() {
         if (busy || menu != null) return
         releaseReader()
         clearOverlay()
-        lastTexts = emptyList()
         val list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.DKGRAY)
+            setBackgroundColor(Color.rgb(17, 17, 17))
         }
         val pad = (14 * resources.displayMetrics.density).toInt()
         fun item(label: String, action: () -> Unit) {
@@ -201,6 +201,10 @@ class CaptureService : Service() {
         item(if (auto) "Matikan mode otomatis" else "Nyalakan mode otomatis") {
             auto = !auto
             prefs.auto = auto
+            setPaused(false)
+        }
+        item(if (prefs.manga) "Mode standar" else "Mode manga") {
+            prefs.manga = !prefs.manga
             setPaused(false)
         }
         item("Pengaturan") {
@@ -259,21 +263,28 @@ class CaptureService : Service() {
     }
 
     private fun tick() {
-        if (auto && menu == null && !busy && !paused && reader == null) grab({ frame ->
+        if (auto && menu == null && !busy && !paused && reader == null && SystemClock.uptimeMillis() >= readyAt) grab({ frame ->
             if (busy || paused || menu != null) return@grab
             val now = signature(frame)
             val before = reference
-            if (before == null) {
-                reference = now
-            } else if (waiting) {
-                reference = now
-                if (!differs(before, now, frame.width, frame.height)) capture()
-            } else if (differs(before, now, frame.width, frame.height)) {
-                waiting = true
-                reference = now
-            }
+            reference = now
+            if (before == null) return@grab
+            val moved = before.indices.count { kotlin.math.abs(before[it] - now[it]) > 10 } > now.size / 150
+            if (waiting) {
+                if (!moved) {
+                    busy = true
+                    read(frame)
+                }
+            } else if (moved) restart(500) else reference = before
         }, {})
         main.postDelayed(::tick, 800)
+    }
+
+    private fun restart(delay: Long) {
+        clearOverlay()
+        waiting = true
+        reference = null
+        readyAt = SystemClock.uptimeMillis() + delay
     }
 
     private fun signature(frame: Bitmap): IntArray {
@@ -281,21 +292,6 @@ class CaptureService : Service() {
         val pixels = IntArray(96 * 184)
         small.getPixels(pixels, 0, 96, 0, 8, 96, 184)
         return IntArray(pixels.size) { (Color.red(pixels[it]) * 3 + Color.green(pixels[it]) * 6 + Color.blue(pixels[it])) / 10 }
-    }
-
-    // With a translation on screen only the text areas count, so background animation is ignored.
-    private fun differs(a: IntArray, b: IntArray, width: Int, height: Int): Boolean {
-        val areas = if (boxes.isEmpty()) emptyList() else lastRects.map {
-            Rect(it.left * 96 / width - 2, it.top * 192 / height - 10, it.right * 96 / width + 3, it.bottom * 192 / height - 5)
-        }
-        var total = 0
-        var changed = 0
-        for (i in a.indices) {
-            if (areas.isNotEmpty() && areas.none { it.contains(i % 96, i / 96) }) continue
-            total++
-            if (kotlin.math.abs(a[i] - b[i]) > 10) changed++
-        }
-        return changed > maxOf(6, total / if (areas.isEmpty()) 500 else 50)
     }
 
     private fun releaseReader() {
@@ -314,6 +310,8 @@ class CaptureService : Service() {
         busy = false
         waiting = false
         reference = null
+        readyAt = SystemClock.uptimeMillis() + 1200
+        (button as? TextView)?.text = "あ"
         button?.visibility = View.VISIBLE
         boxes.forEach { it.visibility = View.VISIBLE }
         if (message != null) notify(message)
@@ -329,21 +327,22 @@ class CaptureService : Service() {
                     ?: results.firstOrNull { r -> r.text.count { it in '\uac00'..'\ud7a3' } >= 2 }
                     ?: results.maxByOrNull { r -> r.text.count { it.isLetter() } }
                     ?: return@addOnSuccessListener finish("Gagal membaca teks")
-                val blocks = result.textBlocks.filter { (it.boundingBox?.bottom ?: 0) > bitmap.height / 24 }
-                val texts = blocks.map { block -> block.text.filter { it.isLetterOrDigit() } }
-                val rects = blocks.map { it.boundingBox!! }
-                val same = texts == lastTexts && rects.indices.all {
-                    kotlin.math.abs(rects[it].left - lastRects[it].left) < 24 && kotlin.math.abs(rects[it].top - lastRects[it].top) < 24
+                val own = Rect()
+                button?.let {
+                    val at = IntArray(2)
+                    it.getLocationOnScreen(at)
+                    own.set(at[0], at[1], at[0] + it.width, at[1] + it.height)
                 }
-                if (auto && same) return@addOnSuccessListener finish(null)
-                lastTexts = texts
-                lastRects = rects
+                val blocks = result.textBlocks.filter { block ->
+                    block.boundingBox?.let { it.bottom > bitmap.height / 24 && !Rect.intersects(it, own) } == true
+                }
                 if (blocks.isEmpty()) {
                     clearOverlay()
                     return@addOnSuccessListener finish(if (auto) null else "Tidak ada teks")
                 }
+                (button as? TextView)?.text = "…"
                 sourceLang = if (prefs.lang == "auto") detect(result.text) else prefs.lang
-                translate(blocks.map { it.boundingBox!! to it.text })
+                translate(if (prefs.manga) bubbles(bitmap, blocks) else blocks.map { it.boundingBox!! to it.text })
             }
             .addOnFailureListener { finish("Gagal membaca teks") }
     }
@@ -411,13 +410,14 @@ class CaptureService : Service() {
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
             if (opaque) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         for ((box, value) in items) {
-            val view = OverlayView(this, box, value, prefs.textSize)
+            val view = OverlayView(this, box, value, prefs)
             val place = params(0, flags)
             place.width = view.boxWidth
             place.height = view.boxHeight
             place.x = box.left
             place.y = box.top
             place.alpha = opacity
+            place.windowAnimations = 0
             if (Build.VERSION.SDK_INT >= 28) {
                 place.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
@@ -436,6 +436,7 @@ class CaptureService : Service() {
 
     override fun onDestroy() {
         alive = false
+        running.value = false
         main.removeCallbacksAndMessages(null)
         clearOverlay()
         closeMenu()

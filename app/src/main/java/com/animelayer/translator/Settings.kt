@@ -35,6 +35,27 @@ class Prefs(context: Context) {
     var history: Boolean
         get() = p.getBoolean("history", false)
         set(v) = p.edit().putBoolean("history", v).apply()
+    var manga: Boolean
+        get() = p.getBoolean("manga", false)
+        set(v) = p.edit().putBoolean("manga", v).apply()
+    var comic: Boolean
+        get() = p.getBoolean("comic", true)
+        set(v) = p.edit().putBoolean("comic", v).apply()
+    var center: Boolean
+        get() = p.getBoolean("center", true)
+        set(v) = p.edit().putBoolean("center", v).apply()
+    var spacing: Float
+        get() = p.getFloat("spacing", 0.9f)
+        set(v) = p.edit().putFloat("spacing", v).apply()
+    var padding: Float
+        get() = p.getFloat("padding", 3f)
+        set(v) = p.edit().putFloat("padding", v).apply()
+    var theme: Int
+        get() = p.getInt("theme", 0)
+        set(v) = p.edit().putInt("theme", v).apply()
+    fun resetStyle() = p.edit().apply {
+        listOf("comic", "center", "spacing", "padding", "opacity", "textSize").forEach { remove(it) }
+    }.apply()
     var apiKey: String
         get() = runCatching {
             val (iv, data) = p.getString("key", "")!!.split(":").map { Base64.decode(it, Base64.NO_WRAP) }
