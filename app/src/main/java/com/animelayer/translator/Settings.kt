@@ -26,6 +26,15 @@ class Prefs(context: Context) {
     var model: String
         get() = p.getString("model", "gemini-3.5-flash-lite")!!
         set(v) = p.edit().putString("model", v.trim()).apply()
+    var opacity: Float
+        get() = p.getFloat("opacity", 0.8f)
+        set(v) = p.edit().putFloat("opacity", v).apply()
+    var textSize: Float
+        get() = p.getFloat("textSize", 18f)
+        set(v) = p.edit().putFloat("textSize", v).apply()
+    var history: Boolean
+        get() = p.getBoolean("history", false)
+        set(v) = p.edit().putBoolean("history", v).apply()
     var apiKey: String
         get() = runCatching {
             val (iv, data) = p.getString("key", "")!!.split(":").map { Base64.decode(it, Base64.NO_WRAP) }

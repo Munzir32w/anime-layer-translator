@@ -6,7 +6,7 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.view.View
 
-class OverlayView(context: Context, private val items: List<Pair<Rect, String>>) : View(context) {
+class OverlayView(context: Context, private val items: List<Pair<Rect, String>>, private val maxText: Float) : View(context) {
     private val background = Paint().apply { color = Color.BLACK }
     private val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private val origin = IntArray(2)
@@ -17,7 +17,7 @@ class OverlayView(context: Context, private val items: List<Pair<Rect, String>>)
         val density = resources.displayMetrics.density
         for ((box, value) in items) {
             val width = maxOf(box.width(), (80 * density).toInt())
-            var size = 18 * density
+            var size = maxText * density
             var layout: StaticLayout
             do {
                 text.textSize = size

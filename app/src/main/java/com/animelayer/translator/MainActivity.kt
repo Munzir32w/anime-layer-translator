@@ -37,6 +37,11 @@ class MainActivity : ComponentActivity() {
         var auto by rememberSaveable { mutableStateOf(prefs.auto) }
         var model by rememberSaveable { mutableStateOf(prefs.model) }
         var key by remember { mutableStateOf(prefs.apiKey) }
+        var opacity by remember { mutableStateOf(prefs.opacity) }
+        var textSize by remember { mutableStateOf(prefs.textSize) }
+        var saveHistory by remember { mutableStateOf(prefs.history) }
+        val history = remember { History(this) }
+        var entries by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
         val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             val data = it.data
             if (it.resultCode == RESULT_OK && data != null) {
@@ -65,6 +70,10 @@ class MainActivity : ComponentActivity() {
                 visualTransformation = PasswordVisualTransformation(), singleLine = true)
             OutlinedTextField(model, { model = it }, label = { Text("Model Gemini") }, singleLine = true)
             Text("Jika API key diisi, teks hasil OCR dikirim ke Google.")
+            Text("Kepekatan overlay: ${(opacity * 100).toInt()}%")
+            Slider(opacity, { opacity = it }, valueRange = 0.4f..0.8f, onValueChangeFinished = { prefs.opacity = opacity })
+            Text("Ukuran huruf maksimum: ${textSize.toInt()}")
+            Slider(textSize, { textSize = it }, valueRange = 12f..28f, onValueChangeFinished = { prefs.textSize = textSize })
             Button(onClick = {
                 prefs.lang = lang
                 prefs.auto = auto
@@ -78,7 +87,25 @@ class MainActivity : ComponentActivity() {
                 }
             }) { Text("Mulai") }
             OutlinedButton(onClick = { stopService(Intent(this@MainActivity, CaptureService::class.java)) }) { Text("Berhenti") }
-            Text("Manual: ketuk T untuk menerjemahkan atau menghapus. Otomatis: ketuk T untuk jeda. Tahan untuk berhenti.")
+            Text("Manual: ketuk T untuk menerjemahkan atau menghapus. Otomatis: ketuk T untuk jeda. Tahan untuk membuka menu.")
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Switch(checked = saveHistory, onCheckedChange = { saveHistory = it; prefs.history = it })
+                Text("Simpan riwayat")
+            }
+            OutlinedButton(onClick = { entries = if (entries == null) history.all() else null }) { Text("Riwayat") }
+            entries?.let { list ->
+                if (list.isEmpty()) Text("Riwayat kosong")
+                else TextButton(onClick = { history.save(emptyList()); entries = emptyList() }) { Text("Hapus semua") }
+                list.indices.reversed().take(50).forEach { i ->
+                    Text(list[i].first, style = MaterialTheme.typography.bodySmall)
+                    Text(list[i].second)
+                    TextButton(onClick = {
+                        val next = list.filterIndexed { j, _ -> j != i }
+                        history.save(next)
+                        entries = next
+                    }) { Text("Hapus") }
+                }
+            }
         }
     }
 }

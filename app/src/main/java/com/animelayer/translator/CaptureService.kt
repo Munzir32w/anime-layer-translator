@@ -14,6 +14,7 @@ import android.util.DisplayMetrics
 import android.util.LruCache
 import java.util.concurrent.Executors
 import android.view.*
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.google.android.gms.tasks.Tasks
@@ -46,6 +47,7 @@ class CaptureService : Service() {
     private var auto = false
     private var paused = false
     private var waiting = true
+    private var menu: View? = null
     private var reference: IntArray? = null
     private var lastMessage: String? = null
 
@@ -99,7 +101,7 @@ class CaptureService : Service() {
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, null, null, null
         )
         addButton()
-        if (auto) main.postDelayed(::tick, 800)
+        main.postDelayed(::tick, 800)
         return START_NOT_STICKY
     }
 
@@ -132,7 +134,7 @@ class CaptureService : Service() {
                 return true
             }
             override fun onSingleTapUp(e: MotionEvent): Boolean {
-                if (auto) {
+                if (menu != null) closeMenu() else if (auto) {
                     paused = !paused
                     view.alpha = if (paused) 0.4f else 1f
                     if (paused) clearOverlay()
@@ -141,7 +143,7 @@ class CaptureService : Service() {
                 } else if (overlay != null) clearOverlay() else capture()
                 return true
             }
-            override fun onLongPress(e: MotionEvent) = stopSelf()
+            override fun onLongPress(e: MotionEvent) = openMenu()
             override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
                 if (e1 == null) return false
                 place.x = startX + (e2.rawX - e1.rawX).toInt()
@@ -153,6 +155,59 @@ class CaptureService : Service() {
         view.setOnTouchListener { _, event -> gestures.onTouchEvent(event) }
         windows.addView(view, place)
         button = view
+    }
+
+    private fun openMenu() {
+        if (busy || menu != null) return
+        releaseReader()
+        clearOverlay()
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.DKGRAY)
+        }
+        val pad = (14 * resources.displayMetrics.density).toInt()
+        fun item(label: String, action: () -> Unit) {
+            list.addView(TextView(this).apply {
+                text = label
+                textSize = 16f
+                setTextColor(Color.WHITE)
+                setPadding(pad, pad, pad, pad)
+                setOnClickListener {
+                    closeMenu()
+                    action()
+                }
+            })
+        }
+        fun setPaused(value: Boolean) {
+            paused = value
+            button?.alpha = if (value) 0.4f else 1f
+        }
+        item("Terjemahkan") {
+            setPaused(false)
+            capture()
+        }
+        item(if (auto) "Matikan mode otomatis" else "Nyalakan mode otomatis") {
+            auto = !auto
+            prefs.auto = auto
+            setPaused(false)
+        }
+        item("Pengaturan") {
+            setPaused(auto)
+            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        item("Berhenti") { stopSelf() }
+        item("Tutup") {}
+        val place = params(WindowManager.LayoutParams.WRAP_CONTENT, 0)
+        place.gravity = Gravity.CENTER
+        windows.addView(list, place)
+        menu = list
+    }
+
+    private fun closeMenu() {
+        menu?.let { windows.removeView(it) }
+        menu = null
+        waiting = true
+        reference = null
     }
 
     private fun capture() {
@@ -191,8 +246,8 @@ class CaptureService : Service() {
     }
 
     private fun tick() {
-        if (!busy && !paused && reader == null) grab({ frame ->
-            if (busy || paused) return@grab
+        if (auto && menu == null && !busy && !paused && reader == null) grab({ frame ->
+            if (busy || paused || menu != null) return@grab
             val now = signature(frame)
             val before = reference
             if (before == null) {
@@ -254,7 +309,12 @@ class CaptureService : Service() {
 
     private fun translate(blocks: List<Pair<Rect, String>>) {
         val missing = blocks.map { it.second }.distinct().filter { cache.get(it) == null }
-        val done = { show(blocks.map { it.first to (cache.get(it.second) ?: it.second) }) }
+        val done = {
+            if (prefs.history && missing.isNotEmpty()) {
+                History(this).add(missing.mapNotNull { source -> cache.get(source)?.let { source to it } })
+            }
+            show(blocks.map { it.first to (cache.get(it.second) ?: it.second) })
+        }
         if (missing.isEmpty()) return done()
         if (!auto) notify("Menerjemahkan...")
         val key = prefs.apiKey
@@ -300,11 +360,11 @@ class CaptureService : Service() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
         )
-        place.alpha = 0.8f
+        place.alpha = prefs.opacity
         if (Build.VERSION.SDK_INT >= 28) {
             place.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
-        overlay = OverlayView(this, items).also { windows.addView(it, place) }
+        overlay = OverlayView(this, items, prefs.textSize).also { windows.addView(it, place) }
         finish(null)
     }
 
@@ -317,6 +377,7 @@ class CaptureService : Service() {
         alive = false
         main.removeCallbacksAndMessages(null)
         clearOverlay()
+        closeMenu()
         button?.let { windows.removeView(it) }
         releaseReader()
         display?.release()
